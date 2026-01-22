@@ -1,0 +1,58 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Security Manager</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <div class="container">
+    <div class="col">
+      <h3>Projects</h3>
+      <input id="projName" placeholder="Project name" />
+      <button id="addProj">Add Project</button>
+      <ul id="projects"></ul>
+    </div>
+
+    <div class="col">
+      <h3>Hosts</h3>
+      <input id="hostInput" placeholder="hostname ip (ip optional)" />
+      <button id="addHost">Add Host</button>
+      <ul id="hosts"></ul>
+    </div>
+
+    <div class="col panel-wide">
+      <h3>Scans</h3>
+
+      <div style="margin-bottom:8px;">
+        <label>Port range: </label>
+        <input id="portStart" placeholder="start" style="width:70px; margin-right:6px;" />
+        <span>—</span>
+        <input id="portEnd" placeholder="end" style="width:70px; margin-left:6px;" />
+        <button id="runScan" style="margin-left:12px;">Run TCP quick scan</button>
+        <button id="viewScans">Refresh Scans</button>
+        <button id="clearHistory">Clear History</button>
+      </div>
+
+      <div style="display:flex; align-items:center; gap:8px;">
+        <progress id="progress" value="0" max="100" style="width:100%; height:14px;"></progress>
+        <div id="progressLabel" style="min-width:70px; text-align:right; color:var(--muted); font-size:13px;">0%</div>
+      </div>
+
+      <ul id="scans" style="margin-top:12px;"></ul>
+      <div id="status"></div>
+    </div>
+
+    <div class="col panel-wide">
+      <h3>Scan Results</h3>
+      <div style="display:flex; gap:8px; align-items:center; margin-bottom:8px;">
+        <button id="exportScan">Export CSV</button>
+        <span id="exportNote" style="color:var(--muted); font-size:13px;">Select a scan then export</span>
+      </div>
+      <ul id="results"></ul>
+    </div>
+  </div>
+
+  <script src="./renderer.js"></script>
+</body>
+</html>

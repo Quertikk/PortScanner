@@ -1,0 +1,13 @@
+  {
+  "name": "security-manager",
+  "version": "1.0.0",
+  "description": "Network Security Analyzer",
+  "main": "my-security-app/main.js",
+  "scripts": {
+    "start": "electron ."
+  },
+  "dependencies": {
+    "electron": "^27.0.0",
+    "sqlite3": "^5.1.6"
+  }
+}
