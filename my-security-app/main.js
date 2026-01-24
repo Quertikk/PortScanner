@@ -1,6 +1,8 @@
 const { app, BrowserWindow, ipcMain, dialog } = require('electron');
 const path = require('path');
 const fs = require('fs');
+const net = require('net');
+const dns = require('dns').promises;
 
 const DB = require('./db');
 const Repos = require('./repositories');
@@ -35,45 +37,88 @@ class SecurityApp {
   }
 
   registerIpcHandlers() {
-    ipcMain.handle('list-projects', async () => await this.repos.projectRepo.list());
+    ipcMain.handle('list-projects', async () => {
+      try { return await this.repos.projectRepo.list(); } catch (e) { console.error(e); return []; }
+    });
+
     ipcMain.handle('add-project', async (e, name) => {
-      if (!name) throw new Error('name required');
-      return await this.repos.projectRepo.add({ id: null, name, description: null });
+      try {
+        if (!name) throw new Error('name required');
+        return await this.repos.projectRepo.add({ id: null, name, description: null });
+      } catch (e) {
+        console.error('add-project error', e);
+        throw e;
+      }
     });
 
     ipcMain.handle('list-hosts', async (e, projectId) => {
-      if (!projectId) return [];
-      return await this.repos.hostRepo.listByProject(projectId);
+      try {
+        if (!projectId) return [];
+        return await this.repos.hostRepo.listByProject(projectId);
+      } catch (e) {
+        console.error('list-hosts error', e);
+        return [];
+      }
     });
-    ipcMain.handle('add-host', async (e, projectId, hostname, ip) => {
-      if (!projectId || !hostname) throw new Error('projectId and hostname required');
-      return await this.repos.hostRepo.add({ id: null, project_id: projectId, hostname, ip });
+
+    // robust add-host: validate ip or try dns.lookup
+    ipcMain.handle('add-host', async (event, projectId, hostname, ip) => {
+      try {
+        if (!projectId) throw new Error('projectId required');
+        if (!hostname) throw new Error('hostname is required');
+        hostname = String(hostname).trim();
+        ip = ip ? String(ip).trim() : null;
+
+        if (ip) {
+          if (!net.isIP(ip)) {
+            ip = null; // invalid ip, will attempt lookup
+          }
+        }
+
+        if (!ip) {
+          try {
+            const r = await dns.lookup(hostname);
+            ip = r && r.address ? r.address : null;
+          } catch (lookupErr) {
+            // not fatal - we can still store hostname without ip
+            ip = null;
+          }
+        }
+
+        const id = await this.repos.hostRepo.add({ id: null, project_id: projectId, hostname, ip });
+        return id;
+      } catch (e) {
+        console.error('add-host handler error', e);
+        return { error: String(e) };
+      }
     });
 
     ipcMain.handle('list-scans', async (e, hostId) => {
-      if (!hostId) return [];
-      return await this.repos.scanRepo.listByHost(hostId);
+      try { if (!hostId) return []; return await this.repos.scanRepo.listByHost(hostId); } catch (e) { console.error(e); return []; }
     });
+
     ipcMain.handle('list-results', async (e, scanId) => {
-      if (!scanId) return [];
-      return await this.repos.scanRepo.listResults(scanId);
+      try { if (!scanId) return []; return await this.repos.scanRepo.listResults(scanId); } catch (e) { console.error(e); return []; }
     });
 
     ipcMain.handle('clear-history', async (e, hostId) => {
-      if (!hostId) return { ok: false, error: 'hostId required' };
-      await this.repos.scanRepo.clearByHost(hostId);
-      return { ok: true };
+      try {
+        if (!hostId) return { ok: false, error: 'hostId required' };
+        await this.repos.scanRepo.clearByHost(hostId);
+        return { ok: true };
+      } catch (e) {
+        console.error('clear-history error', e);
+        return { ok: false, error: String(e) };
+      }
     });
 
     // Run scan with custom ports array
     ipcMain.handle('run-tcp-scan', async (event, host, ports) => {
       if (!host) throw new Error('host required');
       if (!Array.isArray(ports) || ports.length === 0) {
-        // fallback to common ports
         ports = [22,80,443,8080];
       }
 
-      // We'll count progress here
       let completed = 0;
       const total = ports.length;
 
@@ -93,19 +138,20 @@ class SecurityApp {
         }
       });
 
-      // final notify
-      try { if (this.mainWindow && this.mainWindow.webContents) this.mainWindow.webContents.send('scan-complete', { scanId, hostId: host.id }); } catch(_) {}
+      try {
+        if (this.mainWindow && this.mainWindow.webContents) this.mainWindow.webContents.send('scan-complete', { scanId, hostId: host.id });
+      } catch (_) {}
+
       return scanId;
     });
 
-    // export results to CSV (shows save dialog and writes file)
+    // export results to CSV
     ipcMain.handle('export-scan', async (event, scanId) => {
       try {
         if (!scanId) throw new Error('scanId required');
         const rows = await this.repos.scanRepo.listResults(scanId);
         if (!rows || rows.length === 0) throw new Error('No results to export');
 
-        // build CSV
         const header = 'port,result\n';
         const lines = rows.map(r => {
           const port = r.port || '';
@@ -121,7 +167,6 @@ class SecurityApp {
         });
 
         if (canceled || !filePath) return { ok: false, error: 'cancelled' };
-
         fs.writeFileSync(filePath, csv, 'utf8');
         return { ok: true, path: filePath };
       } catch (e) {
@@ -138,4 +183,3 @@ app.whenReady().then(async () => {
 });
 
 app.on('window-all-closed', () => { app.quit(); });
-  
