@@ -174,33 +174,78 @@ function buildPortsFromInputs() {
   return arr;
 }
 
-document.getElementById('runScan').onclick = async () => {
-  if (!currentHost) return alert('Select a host first');
-  let ports;
-  try {
-    ports = buildPortsFromInputs();
-  } catch (e) {
-    return alert(e.message);
-  }
-  disableScanButton(true);
-  setStatus('Starting scan...');
-  resultsEl.innerHTML = '';
-  setProgress(0);
-  lastScanTotalPorts = ports.length;
-  lastScanCompleted = 0;
 
+document.getElementById('addHost').onclick = async () => {
   try {
-    const scanId = await ipcRenderer.invoke('run-tcp-scan', currentHost, ports);
-    setStatus('Scan started, id=' + scanId);
-    currentScan = { id: scanId }; // to allow live filling of results
-    // refresh scans list so user sees the new scan
-    await loadScans(currentHost.id);
+    
+    if (!currentProjectId) {
+      
+      const projects = await ipcRenderer.invoke('list-projects');
+      if (projects && projects.length > 0) {
+        currentProjectId = projects[0].id;
+      } else {
+        return alert('Select or create a project first');
+      }
+    }
+
+    const text = document.getElementById('hostInput').value.trim();
+    if (!text) return alert('Enter hostname (optionally: hostname ip)');
+
+  
+    const parts = text.split(/\s+/);
+    let hostname = parts[0];
+    let ip = parts[1] || null;
+
+    hostname = hostname.trim();
+    if (!hostname) return alert('Hostname is empty');
+
+    
+    const res = await ipcRenderer.invoke('add-host', currentProjectId, hostname, ip);
+    if (res && (res.id || res > 0)) {
+      // some repos return lastID, some return object — нормируем
+      document.getElementById('hostInput').value = '';
+      await loadHosts(currentProjectId);
+      setStatus('Host added');
+    } else {
+      // если main вернул объект {error:...}
+      setStatus('Failed to add host');
+    }
   } catch (err) {
+    console.error('addHost error', err);
+    setStatus('Error adding host: ' + (err.message || err));
+  }
+};
+
+
+document.getElementById('runScan').onclick = async () => {
+  try {
+    if (!currentHost) return alert('Select a host first');
+
+    // простой, предсказуемый набор портов (изменяй по желанию)
+    const defaultPorts = [21,22,23,25,53,80,110,143,443,3306,3389,8080];
+
+    disableScanButton(true);
+    setStatus('Starting scan...');
+    resultsEl.innerHTML = '';
+    setProgress(0);
+
+    // вызов main. main сам будет отправлять progress events.
+    const scanId = await ipcRenderer.invoke('run-tcp-scan', currentHost, defaultPorts);
+    if (scanId) {
+      setStatus('Scan started (id=' + scanId + ')');
+      currentScan = { id: scanId }; // чтобы прогресс отображался live
+      await loadScans(currentHost.id);
+    } else {
+      setStatus('Scan start failed');
+    }
+  } catch (err) {
+    console.error('runScan error', err);
     setStatus('Scan error: ' + (err.message || err));
   } finally {
     disableScanButton(false);
   }
 };
+
 
 document.getElementById('viewScans').onclick = async () => {
   if (!currentHost) return alert('Select a host to view scans');
